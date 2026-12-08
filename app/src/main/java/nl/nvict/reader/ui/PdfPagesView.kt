@@ -122,6 +122,8 @@ fun PdfPagesView(
         LaunchedEffect(state.scrollRequest) {
             val req = state.scrollRequest ?: return@LaunchedEffect
             listState.scrollToItem(req.page)
+            // Verzoek is uitgevoerd; anders zou het bij terugkeer naar dit tabblad opnieuw gelden
+            if (state.scrollRequest === req) state.scrollRequest = null
         }
 
         // Bijhouden welke pagina het grootste deel van het scherm vult
