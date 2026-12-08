@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -161,6 +162,12 @@ fun PdfPagesView(
                                     val dy = (scrollYPx() + centroid.y) * (factor - 1)
                                     hScroll.dispatchRawDelta(dx)
                                     listState.dispatchRawDelta(dy)
+                                }
+                                // Met twee vingers schuiven (ook in de tekenmodus, waar één vinger tekent)
+                                val pan = event.calculatePan()
+                                if (pan != Offset.Zero) {
+                                    hScroll.dispatchRawDelta(-pan.x)
+                                    listState.dispatchRawDelta(-pan.y)
                                 }
                                 event.changes.forEach { it.consume() }
                             } else if (pinching) {

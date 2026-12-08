@@ -24,9 +24,22 @@ Pdfium-engine (Apache 2.0, dus zonder licentiekosten geschikt voor de Play Store
   mail zijn alleen-lezen; daar vraagt de app automatisch om een nieuwe locatie.
 - Pagina's exporteren naar een nieuwe PDF (bijv. `1-3,5`), document delen, pagina delen als afbeelding, afdrukken.
 - Licht/donker thema volgt Android; optioneel donkere pagina's.
-- Beveiligde PDF's met wachtwoord.
+- Beveiligde PDF's met wachtwoord. Bij opslaan of delen van een bewerkte versie vervalt het wachtwoord; de app
+  vraagt dat eerst.
+- **Paginaoverzicht** (⋮ > Paginaoverzicht): miniaturen van alle pagina's; lang indrukken om een pagina te draaien
+  of te verwijderen.
+- **Datum plaatsen** en **vrij tekenen** (potloodknop). Markeringen die al in het bestand staan kun je aantikken en
+  verwijderen.
+- Ver ingezoomd wordt het zichtbare deel opnieuw op volle resolutie gerenderd, zodat tekst scherp blijft.
+- Toegevoegde tekst met tekens buiten West-Europees gebruikt het ingesloten lettertype DejaVu Sans.
+- Links openen pas na bevestiging van het adres (alleen http, https, mailto en tel).
+- **Nederlands en Engels**: de app volgt de taal van het toestel. Teksten staan in `res/values` (Engels) en
+  `res/values-nl` (Nederlands).
+- Terug-knop sluit het document (met vraag bij niet-opgeslagen wijzigingen); *Over > Open-source licenties*.
 
 ## Bouwen
+Een push naar een branch `test/...` maakt alleen een testbuild (artifact, geen release en geen Play-upload).
+
 Elke push naar `main` bouwt via GitHub Actions:
 - een ondertekende **APK** die als release op GitHub verschijnt (`NVictReader-1.0.<buildnummer>.apk`) — voor de
   download op nvict.nl en om direct te installeren;

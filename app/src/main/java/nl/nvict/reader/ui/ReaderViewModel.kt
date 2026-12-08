@@ -285,8 +285,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
             destPage != null -> goToPage(state, destPage)
             uri != null -> {
                 // Alleen gangbare, veilige soorten links; het adres wordt eerst getoond
-                val scheme = Uri.parse(uri).scheme?.lowercase()
-                if (scheme in ALLOWED_LINK_SCHEMES) linkRequest = uri
+                val url = if (uri.startsWith("www.", ignoreCase = true)) "https://$uri" else uri
+                val scheme = Uri.parse(url).scheme?.lowercase()
+                if (scheme in ALLOWED_LINK_SCHEMES) linkRequest = url
                 else toast(R.string.link_unsupported)
             }
         }
