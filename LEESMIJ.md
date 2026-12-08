@@ -50,12 +50,11 @@ zonder deze keystore kun je geen nieuwe versies uploaden en geen updates over de
    (gratis via Dun & Bradstreet, reken op ~1 week), KvK-gegevens, zakelijk e-mailadres en telefoonnummer, website
    nvict.nl. Eenmalig $25. Organisatie-accounts hoeven geen gesloten test met 12 testers te draaien.
 2. **App aanmaken** in de Play Console: naam `NVict Reader`, app/gratis, standaardtaal Nederlands.
-   Vul de winkelvermelding in (korte en lange beschrijving, icoon 512×512, feature graphic 1024×500,
-   minimaal 2 schermafbeeldingen), de content rating-vragenlijst, de doelgroep (niet voor kinderen) en de
-   **Data safety**-sectie (verzamelt geen gegevens, deelt geen gegevens).
-3. **Privacybeleid**: zet een pagina op nvict.nl, bijvoorbeeld `https://www.nvict.nl/privacy-nvict-reader`, met de tekst
-   dat de app geen persoonsgegevens verzamelt of verzendt en PDF's alleen lokaal verwerkt. Vul die URL in bij
-   *App-inhoud > Privacybeleid*.
+   Alle teksten, antwoorden (Data safety, leeftijdsclassificatie, doelgroep) en afbeeldingen staan klaar in
+   [`distribution/play-store/PLAY-STORE.md`](distribution/play-store/PLAY-STORE.md), samen met de feature graphic
+   en twee voorbeeld-PDF's voor de screenshots.
+3. **Privacybeleid**: zet `distribution/privacy/privacy-nvict-reader.html` op nvict.nl als
+   `https://www.nvict.nl/privacy-nvict-reader.html` en vul die URL in bij *App-inhoud > Privacybeleid*.
 4. **Play App Signing** staat standaard aan: Google bewaart de app-signing-key, jij uploadt met `nvict-reader.jks`
    (de upload-key). Bij de eerste upload wordt die automatisch als upload-key geregistreerd.
 5. **Eerste upload** doe je handmatig: download de `.aab` uit de GitHub-release-artifacts (of bouw lokaal) en upload

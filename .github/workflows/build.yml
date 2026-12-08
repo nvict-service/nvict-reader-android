@@ -3,6 +3,11 @@ name: Build
 on:
   push:
     branches: [main]
+    # Alleen documentatie of Play Store-materiaal gewijzigd: geen nieuwe build/versie
+    paths-ignore:
+      - '**.md'
+      - 'distribution/play-store/**'
+      - 'distribution/privacy/**'
   workflow_dispatch:
 
 permissions:
