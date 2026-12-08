@@ -45,6 +45,15 @@ sealed class Annotation {
         val bitmap: Bitmap,
     ) : Annotation()
 
+    /** Vrije tekening: één lijn door [points] (genormaliseerd). [widthPt] in PDF-punten. */
+    data class Ink(
+        override val id: Long,
+        override val page: Int,
+        val points: List<NPoint>,
+        val color: Int,
+        val widthPt: Float,
+    ) : Annotation()
+
     companion object {
         private val ids = AtomicLong(1)
         fun nextId(): Long = ids.getAndIncrement()
@@ -68,4 +77,25 @@ object TextColors {
         0xFF1565C0.toInt() to "Blauw",
         0xFF2E7D32.toInt() to "Groen",
     )
+}
+
+/** Punt in genormaliseerde paginacoördinaten (0..1). */
+data class NPoint(val x: Float, val y: Float)
+
+object InkColors {
+    val all = listOf(0xFF111111.toInt(), 0xFF0D47A1.toInt(), 0xFFD32F2F.toInt())
+    const val WIDTH_PT = 1.6f
+}
+
+/**
+ * Markering (highlight, onderstreping, doorhaling) die al in het bestand staat. [index] is de positie in de
+ * annotatielijst van de pagina; daarmee wordt hij bij opslaan teruggevonden en verwijderd.
+ */
+data class ExistingMark(val page: Int, val index: Int, val rects: List<NRect>) {
+    val id: Long get() = (page.toLong() shl 32) or index.toLong()
+}
+
+/** Paginabewerkingen die bij opslaan worden toegepast: draaien (graden, met de klok mee) en verwijderen. */
+data class PageOps(val rotations: Map<Int, Int>, val deleted: Set<Int>) {
+    val isEmpty: Boolean get() = deleted.isEmpty() && rotations.values.all { it % 360 == 0 }
 }

@@ -44,11 +44,24 @@ class RecentFiles(private val context: Context) {
     }
 
     suspend fun touch(uri: Uri, name: String, lastPage: Int = 0) {
+        var dropped = emptyList<Uri>()
         context.dataStore.edit { prefs ->
             val list = parse(prefs[recentKey]).filterNot { it.uri == uri }.toMutableList()
             list.add(0, RecentFile(uri, name, lastPage, System.currentTimeMillis()))
             prefs[recentKey] = serialize(list.take(MAX))
+            dropped = list.drop(MAX).map { it.uri }
         }
+        dropped.forEach { release(it) }
+    }
+
+    private fun release(uri: Uri) {
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.releasePersistableUriPermission(uri, flags) }
+            .onFailure {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
     }
 
     suspend fun updatePage(uri: Uri, page: Int) {
@@ -64,15 +77,13 @@ class RecentFiles(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[recentKey] = serialize(parse(prefs[recentKey]).filterNot { it.uri == uri })
         }
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(
-                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }
+        release(uri)
     }
 
     suspend fun clear() {
+        val all = recent.first().map { it.uri }
         context.dataStore.edit { it.remove(recentKey) }
+        all.forEach { release(it) }
     }
 
     private fun parse(json: String?): List<RecentFile> {

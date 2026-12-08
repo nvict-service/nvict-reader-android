@@ -29,6 +29,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,7 +39,19 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.flow.collectLatest
+import nl.nvict.reader.pdf.InkColors
+import nl.nvict.reader.pdf.NPoint
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -240,6 +253,37 @@ private fun PageItem(
         }
     }
 
+    // Ver ingezoomd: de hele pagina past niet meer scherp in één bitmap. Dan wordt alleen het zichtbare
+    // deel op volle resolutie gerenderd en over de (onscherpere) basisafbeelding gelegd.
+    val needPatch = widthPx > renderWidth
+    var visible by remember { mutableStateOf<IntRect?>(null) }
+    val patch by produceState<PagePatch?>(null, doc.id, pageIndex, widthPx, heightPx, darkPages, needPatch) {
+        if (!needPatch) {
+            value = null
+            return@produceState
+        }
+        val margin = 160
+        snapshotFlow { visible }.collectLatest { v ->
+            if (v == null) return@collectLatest
+            val cur = value
+            if (cur != null && cur.widthPx == widthPx && cur.dark == darkPages &&
+                cur.rect.left <= v.left && cur.rect.top <= v.top && cur.rect.right >= v.right && cur.rect.bottom >= v.bottom
+            ) return@collectLatest
+            delay(180)
+            val r = IntRect(
+                (v.left - margin).coerceAtLeast(0),
+                (v.top - margin).coerceAtLeast(0),
+                (v.right + margin).coerceAtMost(widthPx),
+                (v.bottom + margin).coerceAtMost(heightPx),
+            )
+            if (r.width <= 0 || r.height <= 0) return@collectLatest
+            val bmp = runCatchingSuspend {
+                doc.renderRegion(pageIndex, widthPx, heightPx, r.left, r.top, r.width, r.height, darkPages)
+            }
+            if (bmp != null) value = PagePatch(r, widthPx, darkPages, bmp)
+        }
+    }
+
     // Links op deze pagina, in pixels van de huidige weergavegrootte
     val links by produceState<List<PageLink>>(emptyList(), doc.id, pageIndex, widthPx, heightPx) {
         value = runCatching { doc.links(pageIndex, widthPx, heightPx) }.getOrDefault(emptyList())
@@ -271,12 +315,40 @@ private fun PageItem(
         modifier = modifier
             .shadow(2.dp)
             .background(pageBackground)
+            .then(
+                if (!needPatch) Modifier else Modifier.onGloballyPositioned { c ->
+                    val b = c.boundsInRoot()
+                    val p = c.positionInRoot()
+                    visible = if (b.width <= 0f || b.height <= 0f) null else IntRect(
+                        (b.left - p.x).toInt(), (b.top - p.y).toInt(),
+                        (b.right - p.x).toInt() + 1, (b.bottom - p.y).toInt() + 1,
+                    )
+                },
+            )
             .pointerInput(doc.id, pageIndex, widthPx, heightPx) {
                 val handleRadius = HANDLE_RADIUS.toPx()
                 val tolerance = 24.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val pageWidthPt = doc.pageSizes[pageIndex].widthPt
+
+                    // Tekenmodus: één vinger tekent een lijn (knijpen met twee vingers blijft zoomen)
+                    if (state.drawMode) {
+                        down.consume()
+                        fun point(o: Offset) = NPoint((o.x / widthPx).coerceIn(0f, 1f), (o.y / heightPx).coerceIn(0f, 1f))
+                        val pts = ArrayList<NPoint>()
+                        pts += point(down.position)
+                        state.liveStroke = LiveStroke(pageIndex, pts.toList())
+                        val finished = drag(down.id) { ch ->
+                            ch.consume()
+                            pts += point(ch.position)
+                            state.liveStroke = LiveStroke(pageIndex, pts.toList())
+                        }
+                        state.liveStroke = null
+                        // Afgebroken (bijvoorbeeld door een knijpgebaar): niets vastleggen
+                        if (finished) vm.addInk(state, pageIndex, pts)
+                        return@awaitEachGesture
+                    }
                     val mine = state.annotations.filter { it.page == pageIndex }
 
                     // 0a) Schaalgreep van de geselecteerde handtekening/afbeelding
@@ -295,10 +367,11 @@ private fun PageItem(
                     }
 
                     // 0b) Tekst of handtekening vastpakken: verslepen (tik op geselecteerde tekst = bewerken)
-                    val movable = hitTest(mine.filter { it !is Annotation.Highlight }, down.position, widthPx, heightPx, pageWidthPt, tolerance / 2)
+                    val movable = hitTest(mine.filter { it is Annotation.Text || it is Annotation.Image }, down.position, widthPx, heightPx, pageWidthPt, tolerance / 2)
                     if (movable != null) {
                         down.consume()
                         state.selection = null
+                        state.selectedMark = null
                         val wasSelected = state.selectedAnnotation == movable.id
                         state.selectedAnnotation = movable.id
                         var moved = false
@@ -345,6 +418,7 @@ private fun PageItem(
                         if (!stillPressed) return@awaitEachGesture
                         down.consume()
                         state.selectedAnnotation = null
+                        state.selectedMark = null
                         var anchor = -1
                         val anchorJob = scope.launch {
                             val idx = runCatchingSuspend {
@@ -374,20 +448,35 @@ private fun PageItem(
                     }
                     // 4) Enkele tik: invulveld verlaten, markering selecteren, selectie opheffen, of link openen
                     focusManager.clearFocus()
-                    val hl = hitTest(mine.filterIsInstance<Annotation.Highlight>(), up.position, widthPx, heightPx, pageWidthPt, tolerance / 2)
+                    val hl = hitTest(
+                        mine.filter { it is Annotation.Highlight || it is Annotation.Ink },
+                        up.position, widthPx, heightPx, pageWidthPt, tolerance / 2,
+                    )
                     if (hl != null) {
                         state.selection = null
+                        state.selectedMark = null
                         state.selectedAnnotation = hl.id
                         return@awaitEachGesture
                     }
-                    if (state.selection != null || state.selectedAnnotation != null) {
+                    if (state.selection != null || state.selectedAnnotation != null || state.selectedMark != null) {
                         state.selection = null
                         state.selectedAnnotation = null
+                        state.selectedMark = null
                         return@awaitEachGesture
                     }
                     val px = up.position.x.roundToInt()
                     val py = up.position.y.roundToInt()
-                    links.firstOrNull { it.bounds.contains(px, py) }?.let { vm.openLink(state, it.uri, it.destPage) }
+                    val link = links.firstOrNull { it.bounds.contains(px, py) }
+                    if (link != null) {
+                        vm.openLink(state, link.uri, link.destPage)
+                        return@awaitEachGesture
+                    }
+                    // Markering die al in het bestand staat: selecteren om te kunnen verwijderen
+                    val nx = up.position.x / widthPx
+                    val ny = up.position.y / heightPx
+                    state.marks.firstOrNull { m ->
+                        m.page == pageIndex && m.id !in state.removedMarks && m.rects.any { it.contains(nx, ny) }
+                    }?.let { state.selectedMark = it.id }
                 }
             },
     ) {
@@ -399,6 +488,32 @@ private fun PageItem(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.FillBounds,
             )
+        }
+        patch?.takeIf { it.widthPx == widthPx && it.dark == darkPages }?.let { p ->
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawImage(p.bitmap.asImageBitmap(), topLeft = Offset(p.rect.left.toFloat(), p.rect.top.toFloat()))
+            }
+        }
+        // Bestaande markeringen: geselecteerd (kader) of gemarkeerd om te verwijderen (afgedekt)
+        val pageMarks = state.marks.filter { it.page == pageIndex && (it.id in state.removedMarks || it.id == state.selectedMark) }
+        if (pageMarks.isNotEmpty()) {
+            val cover = pageBackground.copy(alpha = 0.85f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                pageMarks.forEach { m ->
+                    m.rects.forEach { r ->
+                        val topLeft = Offset(r.left * widthPx, r.top * heightPx)
+                        val size = Size(r.width * widthPx, r.height * heightPx)
+                        if (m.id in state.removedMarks) {
+                            drawRect(cover, topLeft, size)
+                        } else {
+                            drawRect(
+                                NVictColors.Accent, topLeft, size,
+                                style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f))),
+                            )
+                        }
+                    }
+                }
+            }
         }
         FormOverlay(
             state = state,
@@ -456,6 +571,33 @@ private fun PageItem(
                 )
             }
         }
+        // Lijn die nu getekend wordt
+        state.liveStroke?.takeIf { it.page == pageIndex }?.let { live ->
+            val pageWidthPt = doc.pageSizes[pageIndex].widthPt
+            val inkColor = if (darkPages) invertRgb(state.inkColor) else state.inkColor
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawPath(
+                    path = inkPath(live.points, widthPx, heightPx),
+                    color = Color(inkColor),
+                    style = Stroke(width = InkColors.WIDTH_PT * widthPx / pageWidthPt, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+        }
+        // Geselecteerde bestaande markering: balk met Verwijderen
+        state.marks.firstOrNull { it.id == state.selectedMark && it.page == pageIndex }?.let { m ->
+            val density = LocalDensity.current
+            val anchor = androidx.compose.ui.geometry.Rect(
+                m.rects.minOf { it.left } * widthPx,
+                m.rects.minOf { it.top } * heightPx,
+                m.rects.maxOf { it.right } * widthPx,
+                m.rects.maxOf { it.bottom } * heightPx,
+            )
+            FloatingBar(anchor = anchor, pageWidthPx = widthPx, belowGap = with(density) { 8.dp.roundToPx() }) {
+                TextButton(onClick = { vm.removeMark(state, m.id) }) {
+                    Text(stringResource(R.string.remove_highlight), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
         if (selection != null && selectionRects.isNotEmpty()) {
             SelectionToolbar(
                 rects = selectionRects,
@@ -469,6 +611,9 @@ private fun PageItem(
 }
 
 private val HANDLE_RADIUS = 11.dp
+
+/** Scherp gerenderd deel van een pagina; [rect] in pixels van de pagina bij breedte [widthPx]. */
+private class PagePatch(val rect: IntRect, val widthPx: Int, val dark: Boolean, val bitmap: Bitmap)
 
 /** Tekent een Android-achtige selectiegreep: een druppel onder de tekstrand. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHandle(anchor: Offset, radius: Float, color: Color, left: Boolean) {

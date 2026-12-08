@@ -6,6 +6,7 @@ import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDButton
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox
@@ -54,13 +55,17 @@ data class FormInfo(
 
 const val OFF = "Off"
 
+/** Alles wat bij het openen met PdfBox uit het bestand wordt gelezen. */
+data class DocExtras(val form: FormInfo?, val marks: List<ExistingMark>)
+
 /** Leest de AcroForm-velden met PdfBox; posities worden via Pdfium naar schermcoördinaten omgerekend. */
 object FormReader {
 
     private val fontSizeRegex = Regex("""([0-9]*\.?[0-9]+)\s+Tf""")
 
-    suspend fun read(context: Context, doc: OpenDocument): FormInfo? {
+    suspend fun read(context: Context, doc: OpenDocument): DocExtras {
         val raw = ArrayList<Pair<FormWidget, RectF>>()
+        val rawMarks = ArrayList<Triple<Int, Int, List<RectF>>>()
         val initial = HashMap<String, String>()
         var dynamicXfa = false
 
@@ -70,6 +75,29 @@ object FormReader {
                 PDDocument.load(it, doc.password ?: "", MemoryUsageSetting.setupMixed(32L * 1024 * 1024))
             }
             try {
+                // Bestaande markeringen, zodat ze in de app verwijderd kunnen worden
+                pdf.pages.forEachIndexed { pi, p ->
+                    runCatching { p.annotations }.getOrDefault(emptyList()).forEachIndexed { ai, a ->
+                        if (a !is PDAnnotationTextMarkup || a.isHidden) return@forEachIndexed
+                        val q = runCatching { a.quadPoints }.getOrNull()
+                        val rects = if (q != null && q.size >= 8) {
+                            (0 until q.size / 8).map { k ->
+                                val o = k * 8
+                                RectF(
+                                    minOf(q[o], q[o + 2], q[o + 4], q[o + 6]),
+                                    maxOf(q[o + 1], q[o + 3], q[o + 5], q[o + 7]),
+                                    maxOf(q[o], q[o + 2], q[o + 4], q[o + 6]),
+                                    minOf(q[o + 1], q[o + 3], q[o + 5], q[o + 7]),
+                                )
+                            }
+                        } else {
+                            a.rectangle?.let { listOf(RectF(it.lowerLeftX, it.upperRightY, it.upperRightX, it.lowerLeftY)) }
+                                ?: emptyList()
+                        }
+                        if (rects.isNotEmpty()) rawMarks += Triple(pi, ai, rects)
+                    }
+                }
+
                 val form = pdf.documentCatalog.acroForm ?: return@withContext
                 dynamicXfa = runCatching { form.xfaIsDynamic() }.getOrDefault(false)
 
@@ -145,14 +173,18 @@ object FormReader {
             }
         }
 
-        if (raw.isEmpty()) return if (dynamicXfa) FormInfo(emptyList(), emptyMap(), true) else null
+        val marks = rawMarks.map { (page, index, rects) ->
+            ExistingMark(page, index, doc.pdfRectsToNormalized(page, rects))
+        }
+
+        if (raw.isEmpty()) return DocExtras(if (dynamicXfa) FormInfo(emptyList(), emptyMap(), true) else null, marks)
 
         // Posities per pagina omrekenen naar genormaliseerde schermcoördinaten
         val widgets = raw.groupBy { it.first.page }.flatMap { (page, list) ->
             val rects = doc.pdfRectsToNormalized(page, list.map { it.second })
             list.mapIndexed { i, (w, _) -> w.copy(rect = rects[i]) }
         }
-        return FormInfo(widgets, initial, dynamicXfa)
+        return DocExtras(FormInfo(widgets, initial, dynamicXfa), marks)
     }
 
     private fun fontSize(da: String?): Float =

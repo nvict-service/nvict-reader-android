@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,8 +29,13 @@ import nl.nvict.reader.data.RecentFiles
 import nl.nvict.reader.data.SignatureKind
 import nl.nvict.reader.data.Signatures
 import nl.nvict.reader.data.ThemeMode
+import nl.nvict.reader.data.Thumbnails
 import nl.nvict.reader.pdf.Annotation
+import nl.nvict.reader.pdf.ExistingMark
 import nl.nvict.reader.pdf.FormInfo
+import nl.nvict.reader.pdf.InkColors
+import nl.nvict.reader.pdf.NPoint
+import nl.nvict.reader.pdf.PageOps
 import nl.nvict.reader.pdf.FormReader
 import nl.nvict.reader.pdf.NRect
 import nl.nvict.reader.pdf.OpenDocument
@@ -77,12 +83,36 @@ class DocState(initialDoc: OpenDocument) {
         get() = form?.let { f -> formValues.filter { (k, v) -> f.initialValues[k] != v } } ?: emptyMap()
     var canUndo by mutableStateOf(false)
 
+    // Markeringen die al in het bestand staan, en welke daarvan bij opslaan verwijderd worden
+    var marks by mutableStateOf<List<ExistingMark>>(emptyList())
+    var removedMarks by mutableStateOf<Set<Long>>(emptySet())
+    var selectedMark by mutableStateOf<Long?>(null)
+
+    /** Pagina's draaien/verwijderen; wordt direct met opslaan toegepast. */
+    var pageOps by mutableStateOf<PageOps?>(null)
+
+    // Vrij tekenen
+    var drawMode by mutableStateOf(false)
+    var inkColor by mutableIntStateOf(InkColors.all.first())
+    var liveStroke by mutableStateOf<LiveStroke?>(null)
+
+    /** De gebruiker heeft bevestigd dat de opgeslagen versie geen wachtwoord meer heeft. */
+    internal var unprotectConfirmed = false
+
     val currentHit: SearchHit? get() = searchHits.getOrNull(searchIndex)
-    val dirty: Boolean get() = annotations.isNotEmpty() || changedFormValues.isNotEmpty()
+    val dirty: Boolean
+        get() = annotations.isNotEmpty() || changedFormValues.isNotEmpty() || removedMarks.isNotEmpty() || pageOps != null
 }
 
+/** Lijn die op dit moment getekend wordt (nog niet vastgelegd). */
+data class LiveStroke(val page: Int, val points: List<NPoint>)
+
 /** Stand van alle bewerkingen, voor ongedaan maken. */
-data class EditSnapshot(val annotations: List<Annotation>, val formValues: Map<String, String>)
+data class EditSnapshot(
+    val annotations: List<Annotation>,
+    val formValues: Map<String, String>,
+    val removedMarks: Set<Long>,
+)
 
 /** Verzoek om naar een pagina te scrollen; [token] maakt elk verzoek uniek. */
 data class ScrollRequest(val page: Int, val token: Long = System.nanoTime())
@@ -116,6 +146,14 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { signatures.load() }
+        // Privacy: oude kopieën van gedeelde/geëxporteerde bestanden en overbodige miniaturen opruimen
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val limit = System.currentTimeMillis() - 60 * 60 * 1000L
+                File(ctx.cacheDir, "export").listFiles()?.forEach { if (it.lastModified() < limit) it.delete() }
+                Thumbnails.prune(ctx, recentFiles.recent.first().map { it.uri })
+            }
+        }
     }
 
     fun setTheme(mode: ThemeMode) {
@@ -135,6 +173,16 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     data class PasswordRequest(val uri: Uri, val name: String, val wrong: Boolean)
+
+    /** Link uit een document die op bevestiging wacht (toont het adres). */
+    var linkRequest by mutableStateOf<String?>(null)
+        private set
+
+    /** Actie die wacht op de bevestiging dat de kopie geen wachtwoord meer heeft. */
+    var unprotectRequest by mutableStateOf<UnprotectRequest?>(null)
+        private set
+
+    class UnprotectRequest(val state: DocState, val action: () -> Unit)
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -206,11 +254,17 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeRecent(uri: Uri) {
-        viewModelScope.launch { recentFiles.remove(uri) }
+        viewModelScope.launch {
+            recentFiles.remove(uri)
+            runCatching { Thumbnails.remove(ctx, uri) }
+        }
     }
 
     fun clearRecent() {
-        viewModelScope.launch { recentFiles.clear() }
+        viewModelScope.launch {
+            recentFiles.clear()
+            runCatching { Thumbnails.clear(ctx) }
+        }
     }
 
     // ---------------------------------------------------------------- navigatie
@@ -229,8 +283,27 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     fun openLink(state: DocState, uri: String?, destPage: Int?) {
         when {
             destPage != null -> goToPage(state, destPage)
-            uri != null -> viewModelScope.launch { _events.send(UiEvent.OpenUrl(uri)) }
+            uri != null -> {
+                // Alleen gangbare, veilige soorten links; het adres wordt eerst getoond
+                val scheme = Uri.parse(uri).scheme?.lowercase()
+                if (scheme in ALLOWED_LINK_SCHEMES) linkRequest = uri
+                else toast(R.string.link_unsupported)
+            }
         }
+    }
+
+    fun confirmLink() {
+        val url = linkRequest ?: return
+        linkRequest = null
+        viewModelScope.launch { _events.send(UiEvent.OpenUrl(url)) }
+    }
+
+    fun dismissLink() {
+        linkRequest = null
+    }
+
+    private fun toast(resId: Int) {
+        viewModelScope.launch { _events.send(UiEvent.Toast(ctx.getString(resId))) }
     }
 
     // ---------------------------------------------------------------- zoeken
@@ -340,11 +413,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             try {
-                val file = File(exportDir(), "${baseName(state)} - pagina's ${spec.replace(" ", "")}.pdf")
+                val range = spec.filter { it.isDigit() || it == '-' || it == ',' }.take(40)
+                val file = File(exportDir(), "${baseName(state)} - ${ctx.getString(R.string.file_pages, range)}.pdf")
                 FileOutputStream(file).use { out -> state.doc.exportPages(ctx, pages, out) }
                 _events.send(UiEvent.ShareFile(file, "application/pdf", file.name))
             } catch (e: Throwable) {
-                _events.send(UiEvent.Toast(e.message ?: "Exporteren mislukt"))
+                _events.send(UiEvent.Toast(ctx.getString(R.string.export_failed)))
             }
         }
     }
@@ -358,19 +432,44 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 val h = (w * size.ratio).toInt()
                 val bmp = state.doc.render(page, w, h, darkPages = false)
                 val file = withContext(Dispatchers.IO) {
-                    File(exportDir(), "${baseName(state)} - pagina ${page + 1}.png").also { f ->
+                    File(exportDir(), "${baseName(state)} - ${ctx.getString(R.string.file_page, page + 1)}.png").also { f ->
                         FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
                 }
                 _events.send(UiEvent.ShareFile(file, "image/png", file.name))
             } catch (e: Throwable) {
-                _events.send(UiEvent.Toast(e.message ?: "Delen mislukt"))
+                _events.send(UiEvent.Toast(ctx.getString(R.string.share_failed)))
             }
         }
     }
 
+    /**
+     * Afdrukken. Met niet-opgeslagen wijzigingen of een wachtwoord wordt eerst een tijdelijke kopie gemaakt,
+     * zodat de afdruk gelijk is aan wat op het scherm staat en het printsysteem het bestand kan lezen.
+     */
     fun print(state: DocState) {
-        viewModelScope.launch { _events.send(UiEvent.Print(state.doc.uri, state.doc.name)) }
+        viewModelScope.launch {
+            if (!state.dirty && state.doc.password == null) {
+                _events.send(UiEvent.Print(state.doc.uri, state.doc.name))
+                return@launch
+            }
+            try {
+                state.saving = true
+                val file = File(exportDir(), "print_${System.currentTimeMillis()}.pdf")
+                FileOutputStream(file).use { writeEdited(state, it) }
+                _events.send(UiEvent.Print(Uri.fromFile(file), state.doc.name))
+            } catch (e: Throwable) {
+                _events.send(UiEvent.Toast(ctx.getString(R.string.print_failed)))
+            } finally {
+                state.saving = false
+            }
+        }
+    }
+
+    /** Schrijft het document met alle nog niet opgeslagen bewerkingen naar [out]. */
+    private suspend fun writeEdited(state: DocState, out: java.io.OutputStream) {
+        val removed = state.marks.filter { it.id in state.removedMarks }
+        PdfEditor.apply(ctx, state.doc, state.annotations, out, state.changedFormValues, removed, state.pageOps)
     }
 
     // ---------------------------------------------------------------- bewerken
@@ -380,7 +479,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private fun pushUndo(state: DocState) {
-        state.undoStack.addLast(EditSnapshot(state.annotations, state.formValues))
+        state.undoStack.addLast(EditSnapshot(state.annotations, state.formValues, state.removedMarks))
         if (state.undoStack.size > 50) state.undoStack.removeFirst()
         state.canUndo = true
     }
@@ -394,6 +493,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val prev = state.undoStack.removeLastOrNull() ?: return
         state.annotations = prev.annotations
         state.formValues = prev.formValues
+        state.removedMarks = prev.removedMarks
         state.canUndo = state.undoStack.isNotEmpty()
         if (state.annotations.none { it.id == state.selectedAnnotation }) state.selectedAnnotation = null
     }
@@ -436,6 +536,56 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    /** Plaatst de datum van vandaag (in de notatie van het toestel) als tekst op de huidige pagina. */
+    fun addDate(state: DocState) {
+        val today = android.text.format.DateFormat.getDateFormat(ctx).format(java.util.Date())
+        addText(state, today, 12f, nl.nvict.reader.pdf.TextColors.all.first().first)
+    }
+
+    /** Legt een getekende lijn vast (één stap voor ongedaan maken). */
+    fun addInk(state: DocState, page: Int, points: List<NPoint>) {
+        if (points.isEmpty()) return
+        commit(state, state.annotations + Annotation.Ink(Annotation.nextId(), page, points, state.inkColor, InkColors.WIDTH_PT))
+    }
+
+    /** Markeert een bestaande markering uit het bestand om bij opslaan te verwijderen. */
+    fun removeMark(state: DocState, id: Long) {
+        pushUndo(state)
+        state.removedMarks = state.removedMarks + id
+        if (state.selectedMark == id) state.selectedMark = null
+    }
+
+    /** Pagina's draaien/verwijderen: wordt direct opgeslagen. */
+    fun applyPageOps(state: DocState, ops: PageOps) {
+        if (ops.isEmpty) return
+        state.pageOps = ops
+        save(state)
+    }
+
+    /** "Opslaan als" geannuleerd: paginabewerkingen die daarop wachtten vervallen. */
+    fun saveAsCancelled(state: DocState) {
+        state.pageOps = null
+    }
+
+    fun confirmUnprotect() {
+        val req = unprotectRequest ?: return
+        unprotectRequest = null
+        req.state.unprotectConfirmed = true
+        req.action()
+    }
+
+    fun dismissUnprotect() {
+        unprotectRequest?.state?.pageOps = null
+        unprotectRequest = null
+    }
+
+    /** True als eerst bevestigd moet worden dat de kopie geen wachtwoord meer heeft; [action] loopt na bevestiging. */
+    private fun needsUnprotectConfirm(state: DocState, action: () -> Unit): Boolean {
+        if (state.doc.password == null || state.unprotectConfirmed) return false
+        unprotectRequest = UnprotectRequest(state, action)
+        return true
+    }
+
     /** Plaatst een handtekening of paraaf midden op de huidige pagina; daarna verslepen en schalen. */
     fun addSignature(state: DocState, bitmap: Bitmap, kind: SignatureKind = SignatureKind.SIGNATURE) {
         val page = state.currentPage
@@ -469,10 +619,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadForm(state: DocState) {
         val doc = state.doc
         viewModelScope.launch {
-            val info = runCatching { FormReader.read(ctx, doc) }.getOrNull()
+            val extras = runCatching { FormReader.read(ctx, doc) }.getOrNull()
             if (state.doc !== doc) return@launch // intussen opnieuw geladen
+            val info = extras?.form
             state.form = info?.takeIf { !it.isEmpty || it.dynamicXfa }
             state.formValues = info?.initialValues ?: emptyMap()
+            state.marks = extras?.marks ?: emptyList()
         }
     }
 
@@ -486,6 +638,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                     a.copy(rect = NRect(a.rect.left + ddx, a.rect.top + ddy, a.rect.right + ddx, a.rect.bottom + ddy))
                 }
                 is Annotation.Highlight -> a
+                is Annotation.Ink -> a
             }
         }
     }
@@ -514,9 +667,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun save(state: DocState, target: Uri? = null, closeAfter: Boolean = false) {
         if (state.saving || !state.dirty) return
+        if (needsUnprotectConfirm(state) { save(state, target, closeAfter) }) return
         viewModelScope.launch {
             state.saving = true
             state.selectedAnnotation = null
+            state.selectedMark = null
+            state.drawMode = false
             val old = state.doc
             var closedOld = false
             try {
@@ -526,7 +682,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val tmp = File(exportDir(), "opslaan_${System.currentTimeMillis()}.pdf")
-                FileOutputStream(tmp).use { PdfEditor.apply(ctx, old, state.annotations, it, state.changedFormValues) }
+                FileOutputStream(tmp).use { writeEdited(state, it) }
 
                 if (target == null) {
                     // Pdfium leest uit het originele bestand: eerst sluiten, dan overschrijven
@@ -550,6 +706,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 reload(state, dest)
                 state.annotations = emptyList()
+                state.removedMarks = emptySet()
+                state.pageOps = null
+                state.unprotectConfirmed = false
                 state.undoStack.clear()
                 state.canUndo = false
                 _events.send(UiEvent.Toast(ctx.getString(R.string.saved)))
@@ -559,6 +718,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 if (closedOld && state.doc === old) {
                     runCatching { reload(state, old.uri) }
                 }
+                state.pageOps = null
                 _events.send(UiEvent.Toast(ctx.getString(R.string.save_failed, e.message ?: "")))
             } finally {
                 state.saving = false
@@ -568,11 +728,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Deelt de bewerkte versie zonder het origineel te wijzigen. */
     fun shareEdited(state: DocState) {
+        if (needsUnprotectConfirm(state) { shareEdited(state) }) return
         viewModelScope.launch {
             try {
                 state.saving = true
                 val file = File(exportDir(), editedName(state))
-                FileOutputStream(file).use { PdfEditor.apply(ctx, state.doc, state.annotations, it, state.changedFormValues) }
+                FileOutputStream(file).use { writeEdited(state, it) }
                 _events.send(UiEvent.ShareFile(file, "application/pdf", file.name))
             } catch (e: Throwable) {
                 _events.send(UiEvent.Toast(ctx.getString(R.string.save_failed, e.message ?: "")))
@@ -590,9 +751,14 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val wasActive = _activeId.value == state.doc.id
         val name = displayName(uri)
         val fresh = OpenDocument.open(ctx, uri, name, null)
+        val pagesChanged = fresh.pageCount != state.doc.pageCount
         state.doc = fresh
+        state.currentPage = state.currentPage.coerceIn(0, fresh.pageCount - 1)
+        if (pagesChanged) clearSearch(state)
         state.form = null
         state.formValues = emptyMap()
+        state.marks = emptyList()
+        state.selectedMark = null
         loadForm(state)
         state.selection = null
         if (wasActive) _activeId.value = fresh.id
@@ -604,7 +770,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { ctx.contentResolver.openFileDescriptor(uri, "rw")?.use { true } ?: false }.getOrDefault(false)
     }
 
-    private fun editedName(state: DocState) = "${baseName(state)} (bewerkt).pdf"
+    private fun editedName(state: DocState) = "${baseName(state)} (${ctx.getString(R.string.file_edited)}).pdf"
 
     // ---------------------------------------------------------------- hulpfuncties
 
@@ -617,7 +783,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf"
+        safeFileName(name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf")
     }
 
     override fun onCleared() {
@@ -627,6 +793,22 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** Referentiebreedte in pixels voor het omrekenen naar genormaliseerde coördinaten. */
         const val REF_WIDTH = 4000
+
+        private val ALLOWED_LINK_SCHEMES = setOf("http", "https", "mailto", "tel")
+
+        /**
+         * De naam komt van de app die het bestand aanlevert en wordt gebruikt voor tijdelijke bestanden.
+         * Padtekens en dergelijke gaan eruit, zodat een naam nooit buiten de eigen map kan wijzen.
+         */
+        fun safeFileName(raw: String): String {
+            val cleaned = raw
+                .map { c -> if (c.isISOControl() || c in "/\\:*?\"<>|") '_' else c }
+                .joinToString("")
+                .trim()
+                .trimStart('.')
+                .take(120)
+            return cleaned.ifBlank { "document.pdf" }
+        }
 
         /** "1-3,5,8-" -> set van 0-gebaseerde pagina-indexen binnen [pageCount]. */
         fun parsePageSpec(spec: String, pageCount: Int): Set<Int> {

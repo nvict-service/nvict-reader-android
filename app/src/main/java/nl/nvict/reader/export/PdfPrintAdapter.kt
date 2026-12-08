@@ -39,14 +39,18 @@ class PdfPrintAdapter(private val context: Context, private val uri: Uri, privat
         cancellationSignal: CancellationSignal?,
         callback: WriteResultCallback,
     ) {
-        try {
-            context.contentResolver.openInputStream(uri)!!.use { input ->
-                FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+        // Kopiëren op een eigen thread, zodat een groot bestand de app niet laat haperen
+        Thread {
+            try {
+                context.contentResolver.openInputStream(uri)!!.use { input ->
+                    FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+                }
+                if (cancellationSignal?.isCanceled == true) callback.onWriteCancelled()
+                else callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: Exception) {
+                callback.onWriteFailed(e.message)
             }
-            callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-        } catch (e: Exception) {
-            callback.onWriteFailed(e.message)
-        }
+        }.start()
     }
 
     companion object {
