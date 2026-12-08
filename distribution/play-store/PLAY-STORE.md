@@ -23,10 +23,10 @@ NVict Reader is een snelle, overzichtelijke PDF-lezer van NVict Service. Open, l
 
 PDF'S LEZEN
 • Open PDF's via de app, vanuit Bestanden, je mail, de browser of de deelknop
-• Knijpzoom, dubbeltikken om te zoomen en passend in breedte
+• Knijpzoom, dubbeltikken om te zoomen en passend in breedte; ook ver ingezoomd blijft tekst scherp
 • Meerdere documenten tegelijk open in tabbladen
 • Recente bestanden met miniatuur; de app onthoudt op welke pagina je was
-• Inhoudsopgave (bladwijzers), klikbare links en documentinfo
+• Paginaoverzicht met miniaturen, inhoudsopgave, klikbare links en documentinfo
 • Beveiligde PDF's met wachtwoord openen
 
 ZOEKEN EN SELECTEREN
@@ -40,8 +40,11 @@ FORMULIEREN INVULLEN
 
 ONDERTEKENEN EN BEWERKEN
 • Teken één keer je handtekening en paraaf en plaats ze daarna met één tik
+• De datum van vandaag plaatsen
 • Tekst toevoegen met eigen lettergrootte en kleur
-• Tekst markeren in de kleur die je wilt
+• Tekst markeren in de kleur die je wilt en markeringen weer verwijderen
+• Vrij tekenen met je vinger of een pen
+• Pagina's draaien en verwijderen
 • Ongedaan maken, opslaan, opslaan als of de bewerkte versie direct delen
 
 DELEN, EXPORTEREN EN AFDRUKKEN
@@ -52,11 +55,76 @@ DELEN, EXPORTEREN EN AFDRUKKEN
 PRETTIG IN GEBRUIK
 • Licht, donker of automatisch thema
 • Optioneel donkere pagina's om 's avonds te lezen
+• Beschikbaar in het Nederlands en Engels
 
 PRIVACY
 NVict Reader heeft geen internettoegang en verzamelt geen gegevens. Je PDF's, handtekening en instellingen blijven op je eigen toestel.
 
 NVict Service uit Sluis helpt particulieren en bedrijven met IT. Meer informatie: www.nvict.nl
+```
+
+### Engelse vertaling (*Winkelvermelding > Vertalingen beheren > Engels (Verenigde Staten) – en-US*)
+
+De app is tweetalig (Nederlands en Engels, volgt de taal van het toestel). Voeg daarom Engels toe aan de
+vermelding; de automatische upload stuurt ook Engelse release-notes mee.
+
+**App name**
+
+```
+NVict Reader - PDF reader
+```
+
+**Short description**
+
+```
+Read PDFs, fill in forms and sign documents. No ads, no account.
+```
+
+**Full description**
+
+```
+NVict Reader is a fast, uncluttered PDF reader by NVict Service. Open, read, fill in and sign your PDFs right on your phone or tablet. No account, no ads, and your files never leave your device.
+
+READ PDFS
+• Open PDFs from the app, your Files app, mail, browser or the share button
+• Pinch to zoom, double-tap to zoom and fit to width; text stays sharp when zoomed in far
+• Several documents open at once in tabs
+• Recent files with thumbnails; the app remembers the page you were on
+• Page overview with thumbnails, table of contents, clickable links and document info
+• Open password-protected PDFs
+
+SEARCH AND SELECT
+• Search the whole document, with highlighted results and previous/next
+• Select and copy text the way you are used to: long-press and drag
+
+FILL IN FORMS
+• Fillable forms are detected automatically
+• Text fields, checkboxes, radio buttons and drop-down lists just work
+• Values are stored in the real form fields, so other PDF programs can read them too
+
+SIGN AND EDIT
+• Draw your signature and initials once, then place them with a single tap
+• Insert today's date
+• Add text in your own font size and colour
+• Highlight text in any colour and remove highlights again
+• Draw freehand with your finger or a stylus
+• Rotate and delete pages
+• Undo, save, save as, or share the edited version straight away
+
+SHARE, EXPORT AND PRINT
+• Export selected pages to a new PDF (for example 1-3,5)
+• Share the document or share a page as an image
+• Print using the printers on your device
+
+EASY ON THE EYES
+• Light, dark or automatic theme
+• Optional dark pages for reading at night
+• Available in English and Dutch
+
+PRIVACY
+NVict Reader has no internet access and collects no data. Your PDFs, signature and settings stay on your own device.
+
+NVict Service is an IT service company from Sluis, the Netherlands. More information: www.nvict.nl
 ```
 
 **Afbeeldingen**
@@ -77,7 +145,8 @@ NVict Service uit Sluis helpt particulieren en bedrijven met IT. Meer informatie
    3. Het formulier half ingevuld (een paar velden, een vinkje, een keuze)
    4. Het formulier met je handtekening geplaatst
    5. Zoeken met gemarkeerde resultaten
-   6. (optioneel) Hetzelfde in donker thema
+   6. Het paginaoverzicht
+   7. (optioneel) Hetzelfde in donker thema
 3. Upload ze bij *Telefoonscreenshots*. Gewone screenshots van je telefoon voldoen aan de eisen.
 
 **Overige gegevens**
@@ -134,6 +203,6 @@ Verwachte uitkomst: PEGI 3 / Iedereen.
 ## 4. Release
 
 - Eerste AAB handmatig uploaden bij *Testen > Interne test* (zie `LEESMIJ.md`, stap 5)
-- Release notes staan in `distribution/whatsnew/whatsnew-nl-NL` (max. 500 tekens)
+- Release notes staan in `distribution/whatsnew/whatsnew-nl-NL` en `whatsnew-en-US` (max. 500 tekens per taal)
 - Bij de aanvraag voor productie: 64-bit native libraries zijn al 16 KB-uitgelijnd en target API is 36, dus
   de technische eisen van Google zijn gedekt

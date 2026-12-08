@@ -30,7 +30,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import nl.nvict.reader.R
 import nl.nvict.reader.pdf.Annotation
 import nl.nvict.reader.pdf.HighlightColors
+import nl.nvict.reader.pdf.NPoint
 import kotlin.math.roundToInt
 
 /** Verhoudingen die ook PdfEditor gebruikt, zodat de voorvertoning gelijk is aan het opgeslagen resultaat. */
@@ -74,6 +78,32 @@ internal fun annotationBounds(a: Annotation, widthPx: Int, heightPx: Int, pageWi
     is Annotation.Highlight -> a.rects
         .map { Rect(it.left * widthPx, it.top * heightPx, it.right * widthPx, it.bottom * heightPx) }
         .reduce { acc, r -> Rect(minOf(acc.left, r.left), minOf(acc.top, r.top), maxOf(acc.right, r.right), maxOf(acc.bottom, r.bottom)) }
+    is Annotation.Ink -> Rect(
+        a.points.minOf { it.x } * widthPx,
+        a.points.minOf { it.y } * heightPx,
+        a.points.maxOf { it.x } * widthPx,
+        a.points.maxOf { it.y } * heightPx,
+    )
+}
+
+/** Vloeiende lijn door genormaliseerde punten, in pixels van de weergegeven pagina. */
+internal fun inkPath(points: List<NPoint>, widthPx: Int, heightPx: Int): Path = Path().apply {
+    if (points.isEmpty()) return@apply
+    val first = points[0]
+    moveTo(first.x * widthPx, first.y * heightPx)
+    if (points.size == 1) {
+        lineTo(first.x * widthPx + 0.5f, first.y * heightPx + 0.5f)
+        return@apply
+    }
+    for (i in 1 until points.size) {
+        val prev = points[i - 1]
+        val cur = points[i]
+        quadraticTo(
+            prev.x * widthPx, prev.y * heightPx,
+            (prev.x + cur.x) / 2f * widthPx, (prev.y + cur.y) / 2f * heightPx,
+        )
+    }
+    lineTo(points.last().x * widthPx, points.last().y * heightPx)
 }
 
 /** Bovenste annotatie onder [pos], of null. */
@@ -115,6 +145,11 @@ internal fun DrawScope.drawAnnotations(
                 dstOffset = IntOffset((a.rect.left * widthPx).roundToInt(), (a.rect.top * heightPx).roundToInt()),
                 dstSize = IntSize((a.rect.width * widthPx).roundToInt().coerceAtLeast(1), (a.rect.height * heightPx).roundToInt().coerceAtLeast(1)),
             )
+            is Annotation.Ink -> drawPath(
+                path = inkPath(a.points, widthPx, heightPx),
+                color = Color(if (darkPages) invertRgb(a.color) else a.color),
+                style = Stroke(width = a.widthPt * widthPx / pageWidthPt, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
             is Annotation.Text -> {
                 val size = textSizePx(a, widthPx, pageWidthPt)
                 val paint = textPaint(size, if (darkPages) invertRgb(a.color) else a.color)
@@ -144,7 +179,7 @@ internal fun DrawScope.drawAnnotations(
 }
 
 /** Bij donkere pagina's wordt de pagina geïnverteerd; tekst-voorvertoning doet daarom hetzelfde. */
-private fun invertRgb(c: Int): Int = (c and 0xFF000000.toInt()) or (c.inv() and 0x00FFFFFF)
+internal fun invertRgb(c: Int): Int = (c and 0xFF000000.toInt()) or (c.inv() and 0x00FFFFFF)
 
 /**
  * Zwevende balk boven (of, als daar geen ruimte is, onder) een gebied op de pagina.
@@ -199,6 +234,7 @@ internal fun AnnotationBar(
             }
             is Annotation.Text -> TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
             is Annotation.Image -> Unit
+            is Annotation.Ink -> Unit
         }
         TextButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
     }

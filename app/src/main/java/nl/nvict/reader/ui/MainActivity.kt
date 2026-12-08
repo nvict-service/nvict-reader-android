@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         val state = pendingSaveAs
         pendingSaveAs = null
         if (uri != null && state != null) vm.save(state, uri)
+        else if (state != null) vm.saveAsCancelled(state)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -1,6 +1,7 @@
 package nl.nvict.reader.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -12,7 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,12 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
@@ -68,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -78,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +100,7 @@ import io.legere.pdfiumandroid.api.Bookmark
 import nl.nvict.reader.R
 import nl.nvict.reader.data.SignatureKind
 import nl.nvict.reader.pdf.Annotation
+import nl.nvict.reader.pdf.InkColors
 import java.text.DateFormat
 import java.util.Date
 
@@ -139,6 +150,28 @@ fun ReaderScreen(vm: ReaderViewModel) {
         )
     }
 
+    // Link uit een document: eerst het adres laten zien
+    vm.linkRequest?.let { url ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissLink() },
+            title = { Text(stringResource(R.string.link_title)) },
+            text = { Text(url, maxLines = 6, overflow = TextOverflow.Ellipsis) },
+            confirmButton = { TextButton(onClick = { vm.confirmLink() }) { Text(stringResource(R.string.link_open)) } },
+            dismissButton = { TextButton(onClick = { vm.dismissLink() }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    // Beveiligde PDF: de opgeslagen of gedeelde versie heeft geen wachtwoord meer
+    vm.unprotectRequest?.let {
+        AlertDialog(
+            onDismissRequest = { vm.dismissUnprotect() },
+            title = { Text(stringResource(R.string.unprotect_title)) },
+            text = { Text(stringResource(R.string.unprotect_text)) },
+            confirmButton = { TextButton(onClick = { vm.confirmUnprotect() }) { Text(stringResource(R.string.unprotect_continue)) } },
+            dismissButton = { TextButton(onClick = { vm.dismissUnprotect() }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
     if (active == null) {
         val recent by vm.recent.collectAsState()
         StartScreen(
@@ -171,6 +204,23 @@ fun ReaderScreen(vm: ReaderViewModel) {
     var textDialog by remember { mutableStateOf<TextDialogRequest?>(null) }
     var closeConfirm by remember { mutableStateOf<DocState?>(null) }
     val requestClose: (DocState) -> Unit = { d -> if (d.dirty) closeConfirm = d else vm.close(d.doc.id) }
+
+    // Terug: eerst tekenen/zoeken/selectie verlaten, daarna het document sluiten (met vraag bij wijzigingen)
+    BackHandler {
+        when {
+            state.drawMode -> state.drawMode = false
+            searchOpen -> {
+                vm.clearSearch(state)
+                searchOpen = false
+            }
+            state.selection != null || state.selectedAnnotation != null || state.selectedMark != null -> {
+                state.selection = null
+                state.selectedAnnotation = null
+                state.selectedMark = null
+            }
+            else -> requestClose(state)
+        }
+    }
 
     // Tik op geselecteerde tekst of "Bewerken" in de balk opent de tekstdialoog
     LaunchedEffect(state.editingText) {
@@ -243,6 +293,25 @@ fun ReaderScreen(vm: ReaderViewModel) {
                                         )
                                     }
                                     DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.add_date)) },
+                                        leadingIcon = { Icon(Icons.Default.Today, null) },
+                                        onClick = {
+                                            editMenuOpen = false
+                                            vm.addDate(state)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.draw)) },
+                                        leadingIcon = { Icon(Icons.Default.Brush, null) },
+                                        onClick = {
+                                            editMenuOpen = false
+                                            state.selection = null
+                                            state.selectedAnnotation = null
+                                            state.selectedMark = null
+                                            state.drawMode = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.manage_signatures)) },
                                         leadingIcon = { Icon(Icons.Default.Settings, null) },
                                         onClick = {
@@ -291,7 +360,9 @@ fun ReaderScreen(vm: ReaderViewModel) {
                                 }
                             }
                             Box {
-                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, null) }
+                                IconButton(onClick = { menuOpen = true }) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.more_options))
+                                }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     @Composable
                                     fun item(label: Int, action: () -> Unit) {
@@ -302,6 +373,7 @@ fun ReaderScreen(vm: ReaderViewModel) {
                                     }
                                     item(R.string.open_file) { pick() }
                                     item(R.string.goto_page) { dialog = ReaderDialog.GoToPage }
+                                    item(R.string.page_overview) { dialog = ReaderDialog.Pages }
                                     item(R.string.outline) { dialog = ReaderDialog.Outline }
                                     item(R.string.fit_width) { state.scale = 1f }
                                     item(R.string.settings) { settingsOpen = true }
@@ -339,33 +411,58 @@ fun ReaderScreen(vm: ReaderViewModel) {
         },
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            PdfPagesView(state = state, darkPages = darkPages, vm = vm)
+        // imePadding: de pagina krimpt mee met het toetsenbord, zodat een invulveld onderaan zichtbaar blijft
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            // key: elk tabblad zijn eigen scrollpositie en paginatelling
+            key(state) {
+                PdfPagesView(state = state, darkPages = darkPages, vm = vm)
+            }
             if (state.saving) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
 
-            // Paginateller
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                tonalElevation = 3.dp,
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp)
-                    .clickable { dialog = ReaderDialog.GoToPage },
-            ) {
-                Text(
-                    stringResource(R.string.page_of, state.currentPage + 1, state.doc.pageCount),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+            if (state.drawMode) {
+                // Tekenbalk: kleur kiezen en afsluiten
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Icon(Icons.Default.Brush, stringResource(R.string.draw), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        InkColors.all.forEach { c -> ColorDot(c, selected = c == state.inkColor) { state.inkColor = c } }
+                        TextButton(onClick = { state.drawMode = false }) { Text(stringResource(R.string.done)) }
+                    }
+                }
+            } else {
+                // Paginateller
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                        .clickable { dialog = ReaderDialog.GoToPage },
+                ) {
+                    Text(
+                        stringResource(R.string.page_of, state.currentPage + 1, state.doc.pageCount),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
     }
 
-    dialog?.let { ReaderDialogs(it, state, vm) { dialog = null } }
+    dialog?.let { which ->
+        if (which == ReaderDialog.Pages) PagesDialog(state = state, vm = vm, onDismiss = { dialog = null })
+        else ReaderDialogs(which, state, vm) { dialog = null }
+    }
 
     textDialog?.let { req ->
         val existing = req.id?.let { id -> state.annotations.firstOrNull { it.id == id } as? Annotation.Text }
@@ -522,7 +619,7 @@ private fun SearchBar(state: DocState, vm: ReaderViewModel, onClose: () -> Unit)
             )
         },
         navigationIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) }
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
         },
         actions = {
             when {
@@ -538,8 +635,12 @@ private fun SearchBar(state: DocState, vm: ReaderViewModel, onClose: () -> Unit)
                         "${state.searchIndex + 1}/${state.searchHits.size}",
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    IconButton(onClick = { vm.prevHit(state) }) { Icon(Icons.Default.KeyboardArrowUp, null) }
-                    IconButton(onClick = { vm.nextHit(state) }) { Icon(Icons.Default.KeyboardArrowDown, null) }
+                    IconButton(onClick = { vm.prevHit(state) }) {
+                        Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.search_previous))
+                    }
+                    IconButton(onClick = { vm.nextHit(state) }) {
+                        Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.search_next))
+                    }
                 }
             }
         },
@@ -555,14 +656,26 @@ sealed class ReaderDialog {
     data object ExportPages : ReaderDialog()
     data object Info : ReaderDialog()
     data object About : ReaderDialog()
+    data object Licenses : ReaderDialog()
+    data object Pages : ReaderDialog()
 }
 
 @Composable
 private fun ReaderDialogs(which: ReaderDialog, state: DocState?, vm: ReaderViewModel, onDismiss: () -> Unit) {
+    // Het licentiescherm wordt vanuit "Over" geopend en vervangt die dialoog
+    var showLicenses by remember { mutableStateOf(which == ReaderDialog.Licenses) }
+    if (showLicenses) {
+        LicensesDialog(onDismiss)
+        return
+    }
     when (which) {
+        ReaderDialog.Licenses, ReaderDialog.Pages -> Unit
         ReaderDialog.About -> AlertDialog(
             onDismissRequest = onDismiss,
             confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+            dismissButton = {
+                TextButton(onClick = { showLicenses = true }) { Text(stringResource(R.string.licenses)) }
+            },
             icon = { Icon(painterResource(R.drawable.reader_logo), null, tint = Color.Unspecified, modifier = Modifier.size(64.dp)) },
             title = { Text(stringResource(R.string.app_name)) },
             text = { Text(stringResource(R.string.about_text)) },
@@ -637,24 +750,47 @@ private fun ReaderDialogs(which: ReaderDialog, state: DocState?, vm: ReaderViewM
                 title = { Text(stringResource(R.string.document_info)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        InfoRow("Bestand", state.doc.name)
-                        InfoRow("Pagina's", state.doc.pageCount.toString())
-                        val s = state.doc.pageSizes[state.currentPage]
-                        InfoRow("Formaat", "%.0f × %.0f mm".format(s.widthPt * 25.4 / 72, s.heightPt * 25.4 / 72))
+                        InfoRow(stringResource(R.string.info_file), state.doc.name)
+                        InfoRow(stringResource(R.string.info_pages), state.doc.pageCount.toString())
+                        val s = state.doc.pageSizes[state.currentPage.coerceIn(0, state.doc.pageCount - 1)]
+                        InfoRow(stringResource(R.string.info_size), "%.0f × %.0f mm".format(s.widthPt * 25.4 / 72, s.heightPt * 25.4 / 72))
                         meta?.let { m ->
-                            m.title?.takeIf { it.isNotBlank() }?.let { InfoRow("Titel", it) }
-                            m.author?.takeIf { it.isNotBlank() }?.let { InfoRow("Auteur", it) }
-                            m.subject?.takeIf { it.isNotBlank() }?.let { InfoRow("Onderwerp", it) }
-                            m.creator?.takeIf { it.isNotBlank() }?.let { InfoRow("Gemaakt met", it) }
-                            m.producer?.takeIf { it.isNotBlank() }?.let { InfoRow("Producer", it) }
-                            m.creationDate?.takeIf { it.isNotBlank() }?.let { InfoRow("Aangemaakt", pdfDate(it)) }
-                            m.modDate?.takeIf { it.isNotBlank() }?.let { InfoRow("Gewijzigd", pdfDate(it)) }
+                            m.title?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_title), it) }
+                            m.author?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_author), it) }
+                            m.subject?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_subject), it) }
+                            m.creator?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_creator), it) }
+                            m.producer?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_producer), it) }
+                            m.creationDate?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_created), pdfDate(it)) }
+                            m.modDate?.takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.info_modified), pdfDate(it)) }
                         }
                     }
                 },
             )
         }
     }
+}
+
+/** Licenties van de gebruikte open-source onderdelen (tekst uit res/raw/licenses.txt). */
+@Composable
+private fun LicensesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val text by produceState("") {
+        value = runCatching {
+            context.resources.openRawResource(R.raw.licenses).bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.licenses)) },
+        text = {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+            )
+        },
+    )
 }
 
 @Composable

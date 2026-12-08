@@ -115,7 +115,9 @@ fun StartScreen(
                         Icon(Icons.Default.Draw, stringResource(R.string.signatures_title))
                     }
                     Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, null) }
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, stringResource(R.string.more_options))
+                        }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             if (recent.isNotEmpty()) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.clear_recent)) }, onClick = {

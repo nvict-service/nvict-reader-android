@@ -66,7 +66,7 @@ class OpenDocument private constructor(
     private val textPages = HashMap<Int, PdfTextPage>()
 
     private fun page(index: Int): PdfPage =
-        pages.getOrPut(index) { doc.openPage(index) ?: throw IOException("Pagina $index kan niet worden geladen") }
+        pages.getOrPut(index) { doc.openPage(index) ?: throw IOException("Page $index cannot be loaded") }
 
     private fun textPage(index: Int): PdfTextPage {
         val p = page(index)
@@ -75,7 +75,7 @@ class OpenDocument private constructor(
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(!closed) { "Document is gesloten" }
+            check(!closed) { "Document is closed" }
             block()
         }
     }
@@ -85,6 +85,24 @@ class OpenDocument private constructor(
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         page(pageIndex).renderPageBitmap(
             bitmap, 0, 0, widthPx, heightPx,
+            renderAnnot = true,
+            canvasColor = 0,
+            pageBackgroundColor = 0xFFFFFFFF.toInt(),
+        )
+        if (darkPages) invert(bitmap) else bitmap
+    }
+
+    /**
+     * Rendert alleen het deel ([left], [top], [width] x [height]) van een pagina die in totaal
+     * [fullWidthPx] x [fullHeightPx] pixels groot zou zijn. Voor scherpe weergave bij ver inzoomen.
+     */
+    suspend fun renderRegion(
+        pageIndex: Int, fullWidthPx: Int, fullHeightPx: Int,
+        left: Int, top: Int, width: Int, height: Int, darkPages: Boolean,
+    ): Bitmap = locked {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        page(pageIndex).renderPageBitmap(
+            bitmap, -left, -top, fullWidthPx, fullHeightPx,
             renderAnnot = true,
             canvasColor = 0,
             pageBackgroundColor = 0xFFFFFFFF.toInt(),
@@ -223,7 +241,7 @@ class OpenDocument private constructor(
      */
     suspend fun exportPages(context: Context, keep: Set<Int>, out: OutputStream) = withContext(Dispatchers.IO) {
         val copyFd = context.contentResolver.openFileDescriptor(uri, "r")
-            ?: throw IOException("Bestand niet gevonden")
+            ?: throw IOException("File not found")
         val copy = ReaderApp.instance.pdfium.newDocument(copyFd, password)
         try {
             for (i in (pageCount - 1) downTo 0) {
@@ -236,7 +254,7 @@ class OpenDocument private constructor(
                 }
             }, PdfDocument.FPDF_NO_INCREMENTAL)
             out.flush()
-            if (!ok) throw IOException("Exporteren mislukt")
+            if (!ok) throw IOException("Export failed")
         } finally {
             copy.close()
             copyFd.close()
@@ -264,7 +282,7 @@ class OpenDocument private constructor(
         suspend fun open(context: Context, uri: Uri, name: String, password: String? = null): OpenDocument =
             withContext(Dispatchers.IO) {
                 val fd = context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: throw IOException("Bestand niet gevonden")
+                    ?: throw IOException("File not found")
                 val doc = try {
                     ReaderApp.instance.pdfium.newDocument(fd, password)
                 } catch (e: Throwable) {
@@ -273,7 +291,7 @@ class OpenDocument private constructor(
                 }
                 try {
                     val count = doc.getPageCount()
-                    if (count <= 0) throw IOException("Document bevat geen pagina's")
+                    if (count <= 0) throw IOException("Document has no pages")
                     val sizes = doc.getPageSizes(72).map { s ->
                         PageSize(s.width.coerceAtLeast(1).toFloat(), s.height.coerceAtLeast(1).toFloat())
                     }

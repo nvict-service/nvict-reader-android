@@ -33,10 +33,10 @@ object Thumbnails {
                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
             }
         }.getOrNull()
-        val key = hash("$uri|$size")
+        val key = "${hash(uri.toString())}_${size ?: 0}"
         memory.get(key)?.let { return@withContext it }
 
-        val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
+        val dir = dir(context)
         val file = File(dir, "$key.png")
         val bitmap = if (file.exists()) {
             BitmapFactory.decodeFile(file.absolutePath)
@@ -48,6 +48,27 @@ object Thumbnails {
         // Onbereikbaar bestand (verwijderd, geen rechten meer): geen miniatuur, wel een regel in de lijst
         if (bitmap == null && size == null) return@withContext null
         FileThumb(bitmap, size).also { memory.put(key, it) }
+    }
+
+    private fun dir(context: Context) = File(context.cacheDir, "thumbs").apply { mkdirs() }
+
+    /** Verwijdert de miniaturen van één bestand (bij verwijderen uit de lijst). */
+    suspend fun remove(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val prefix = hash(uri.toString()) + "_"
+        dir(context).listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+        memory.evictAll()
+    }
+
+    /** Verwijdert alle miniaturen (bij "Lijst wissen"). */
+    suspend fun clear(context: Context) = withContext(Dispatchers.IO) {
+        dir(context).listFiles()?.forEach { it.delete() }
+        memory.evictAll()
+    }
+
+    /** Ruimt miniaturen op van bestanden die niet meer in de lijst met recente bestanden staan. */
+    suspend fun prune(context: Context, keep: List<Uri>) = withContext(Dispatchers.IO) {
+        val prefixes = keep.map { hash(it.toString()) }.toSet()
+        dir(context).listFiles()?.forEach { f -> if (f.name.substringBefore('_') !in prefixes) f.delete() }
     }
 
     private fun render(context: Context, uri: Uri): Bitmap? = runCatching {
