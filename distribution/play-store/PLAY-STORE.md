@@ -163,7 +163,7 @@ NVict Service is an IT service company from Sluis, the Netherlands. More informa
 
 | Onderdeel | Antwoord |
 |---|---|
-| Privacybeleid | `https://www.nvict.nl/privacy-nvict-reader.html` (bestand: `distribution/privacy/privacy-nvict-reader.html`) |
+| Privacybeleid | `https://nvict.nl/privacy-nvict-reader.html` (bestand: `distribution/privacy/privacy-nvict-reader.html`) |
 | Advertenties | **Nee**, de app bevat geen advertenties |
 | App-toegang | **Alle functionaliteit is beschikbaar zonder speciale toegang** |
 | Doelgroep en content | Leeftijdsgroep **18 en ouder**; app is niet bedoeld voor kinderen. (Leeftijden onder 13 brengen extra Families-regels mee; die zijn hier niet nodig) |
