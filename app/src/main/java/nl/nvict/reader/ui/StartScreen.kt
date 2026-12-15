@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +80,7 @@ fun StartScreen(
     onOpen: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
     onRemove: (RecentFile) -> Unit,
+    onConvert: () -> Unit,
     onClear: () -> Unit,
     onSignatures: () -> Unit,
     onSettings: () -> Unit,
@@ -126,6 +129,10 @@ fun StartScreen(
                                     showAll = false
                                 })
                             }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.convert_title)) }, onClick = {
+                                menuOpen = false
+                                onConvert()
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = {
                                 menuOpen = false
                                 onSettings()
@@ -189,7 +196,15 @@ fun StartScreen(
                 )
             }
 
-            Spacer(Modifier.height(56.dp))
+            Spacer(Modifier.height(8.dp))
+            // Afbeeldingen naar PDF, PDF naar afbeeldingen
+            TextButton(onClick = onConvert) {
+                Icon(Icons.Default.Transform, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.convert_title), style = MaterialTheme.typography.titleMedium)
+            }
+
+            Spacer(Modifier.height(32.dp))
 
             // Recente bestanden
             Row(

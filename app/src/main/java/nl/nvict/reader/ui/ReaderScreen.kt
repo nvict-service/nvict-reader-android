@@ -106,7 +106,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderScreen(vm: ReaderViewModel) {
+fun ReaderScreen(vm: ReaderViewModel, onConvert: (List<Uri>) -> Unit = {}) {
     val docs by vm.docs.collectAsState()
     val activeId by vm.activeId.collectAsState()
     val darkPages by vm.darkPages.collectAsState()
@@ -178,6 +178,7 @@ fun ReaderScreen(vm: ReaderViewModel) {
             recent = recent,
             onOpen = pick,
             onOpenRecent = { vm.open(it.uri, fromRecent = true) },
+            onConvert = { onConvert(emptyList()) },
             onRemove = { vm.removeRecent(it.uri) },
             onClear = { vm.clearRecent() },
             onSignatures = { signaturesOpen = true },
@@ -382,6 +383,11 @@ fun ReaderScreen(vm: ReaderViewModel) {
                                     item(R.string.export_pages) { dialog = ReaderDialog.ExportPages }
                                     item(R.string.share_page_image) { vm.sharePageImage(state) }
                                     item(R.string.print) { vm.print(state) }
+                                    item(R.string.convert_title) {
+                                        // Het geopende document staat alvast in de lijst, tenzij het een wachtwoord
+                                        // heeft of wijzigingen bevat die nog niet in het bestand staan
+                                        onConvert(listOfNotNull(state.doc.uri.takeIf { state.doc.password == null && !state.dirty }))
+                                    }
                                     HorizontalDivider()
                                     item(R.string.document_info) { dialog = ReaderDialog.Info }
                                     item(R.string.about) { dialog = ReaderDialog.About }

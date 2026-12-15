@@ -22,6 +22,7 @@ import nl.nvict.reader.export.PdfPrintAdapter
 class MainActivity : ComponentActivity() {
 
     private val vm: ReaderViewModel by viewModels()
+    private val convertVm: ConvertViewModel by viewModels()
 
     /** Document dat wacht op een locatie voor "Opslaan als". */
     private var pendingSaveAs: DocState? = null
@@ -38,7 +39,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme by vm.theme.collectAsState()
             NVictTheme(theme) {
-                ReaderScreen(vm)
+                ReaderScreen(vm, onConvert = { convertVm.show(it) })
+                if (convertVm.visible) ConvertScreen(convertVm, onOpenPdf = { vm.open(it) })
                 LaunchedEffect(Unit) {
                     vm.events.collect { handle(it) }
                 }
@@ -54,12 +56,19 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        val uri: Uri? = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else -> null
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { vm.open(it) }
+            Intent.ACTION_SEND -> {
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+                // Een gedeelde afbeelding gaat naar "Bestanden omzetten", een gedeelde PDF wordt geopend
+                val type = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+                if (type?.startsWith("image/") == true) convertVm.show(listOf(uri), type) else vm.open(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (!uris.isNullOrEmpty()) convertVm.show(uris, intent.type)
+            }
         }
-        uri?.let { vm.open(it) }
     }
 
     private fun handle(event: UiEvent) {

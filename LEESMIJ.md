@@ -22,6 +22,11 @@ Pdfium-engine (Apache 2.0, dus zonder licentiekosten geschikt voor de Play Store
   wordt bewaard voor hergebruik, verslepen en schalen) en markeren (tekst selecteren → Markeren, kleur aanpasbaar).
   Ongedaan maken, daarna Opslaan (overschrijft het origineel), Opslaan als… of Bewerkte versie delen. Bijlagen uit de
   mail zijn alleen-lezen; daar vraagt de app automatisch om een nieuwe locatie.
+- **Bestanden omzetten** (knop op het beginscherm, ⋮-menu, of *Delen met* vanuit de galerij): afbeeldingen (JPG, PNG,
+  BMP, GIF, WEBP, HEIC) naar PDF (alles in één PDF in de gekozen volgorde, of een PDF per afbeelding; A4 passend, A4 met
+  10 mm rand of pagina even groot als de afbeelding), PDF-pagina's naar JPG/PNG/WEBP (100, 150 of 300 dpi) en
+  afbeeldingen naar een ander formaat. Foto's komen rechtop volgens EXIF; een JPG gaat ongewijzigd de PDF in.
+  Bestaande bestanden worden nooit overschreven; wat mislukt wordt overgeslagen en na afloop met reden gemeld.
 - Pagina's exporteren naar een nieuwe PDF (bijv. `1-3,5`), document delen, pagina delen als afbeelding, afdrukken.
 - Licht/donker thema volgt Android; optioneel donkere pagina's.
 - Beveiligde PDF's met wachtwoord. Bij opslaan of delen van een bewerkte versie vervalt het wachtwoord; de app
