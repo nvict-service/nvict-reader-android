@@ -125,16 +125,27 @@ fun ReaderScreen(vm: ReaderViewModel, onConvert: (List<Uri>) -> Unit = {}) {
     var padKind by remember { mutableStateOf<SignatureKind?>(null) }
     val savedSignatures by vm.signatures.state.collectAsState()
     val theme by vm.theme.collectAsState()
+    val trueBlack by vm.trueBlack.collectAsState()
+    val protectSignatures by vm.protectSignatures.collectAsState()
+    // Handtekening/paraaf tonen of gebruiken: eerst ontgrendelen als de beveiliging aan staat
+    val signatureGate = rememberSignatureGate(vm)
+    val onProtectToggle = rememberProtectToggle(vm)
 
     if (settingsOpen) {
         SettingsDialog(
             theme = theme,
             onTheme = { vm.setTheme(it) },
+            trueBlack = trueBlack,
+            onTrueBlack = { vm.setTrueBlack(it) },
+            protectSignatures = protectSignatures,
+            onProtectSignatures = onProtectToggle,
             darkPages = darkPages,
             onDarkPages = { vm.setDarkPages(it) },
             onSignatures = {
-                settingsOpen = false
-                signaturesOpen = true
+                signatureGate {
+                    settingsOpen = false
+                    signaturesOpen = true
+                }
             },
             onDismiss = { settingsOpen = false },
         )
@@ -181,7 +192,7 @@ fun ReaderScreen(vm: ReaderViewModel, onConvert: (List<Uri>) -> Unit = {}) {
             onConvert = { onConvert(emptyList()) },
             onRemove = { vm.removeRecent(it.uri) },
             onClear = { vm.clearRecent() },
-            onSignatures = { signaturesOpen = true },
+            onSignatures = { signatureGate { signaturesOpen = true } },
             onSettings = { settingsOpen = true },
             onAbout = { dialog = ReaderDialog.About },
         )
@@ -289,7 +300,8 @@ fun ReaderScreen(vm: ReaderViewModel, onConvert: (List<Uri>) -> Unit = {}) {
                                             onClick = {
                                                 editMenuOpen = false
                                                 val bmp = savedSignatures[kind]
-                                                if (bmp != null) vm.addSignature(state, bmp, kind) else padKind = kind
+                                                if (bmp != null) signatureGate { vm.addSignature(state, bmp, kind) }
+                                                else padKind = kind
                                             },
                                         )
                                     }
@@ -317,7 +329,7 @@ fun ReaderScreen(vm: ReaderViewModel, onConvert: (List<Uri>) -> Unit = {}) {
                                         leadingIcon = { Icon(Icons.Default.Settings, null) },
                                         onClick = {
                                             editMenuOpen = false
-                                            signaturesOpen = true
+                                            signatureGate { signaturesOpen = true }
                                         },
                                     )
                                     DropdownMenuItem(

@@ -11,7 +11,12 @@ Pdfium-engine (Apache 2.0, dus zonder licentiekosten geschikt voor de Play Store
   worden gemeld maar kunnen niet ingevuld worden.
 - Vaste **handtekening en paraaf** (pen-icoon op het beginscherm of in Bewerken): één keer tekenen, daarna met één tik
   plaatsen. Opnieuw tekenen of verwijderen kan altijd.
-- Thema: Automatisch (volgt de telefoon), Licht of Donker — via ⋮ > Instellingen.
+- **Handtekening beveiligen** (⋮ > Instellingen): de opgeslagen handtekening en paraaf zijn dan pas te bekijken of te
+  plaatsen na vingerafdruk, gezicht of de schermvergrendeling. Ontgrendeld blijft het tot de app uit beeld gaat. Aan- en
+  uitzetten vraagt ook om bevestiging. Handtekening en paraaf staan altijd versleuteld op het toestel (sleutel in de
+  Android Keystore) en gaan niet mee in back-ups.
+- Thema: Automatisch (volgt de telefoon), Licht of Donker, met de schakelaar **Echt zwart (OLED)** voor een volledig
+  zwarte achtergrond (werkt bij Donker en bij Automatisch als de telefoon donker staat) — via ⋮ > Instellingen.
 - PDF openen via de knop, vanuit Bestanden, mail, browser of de deelfunctie; registreert zich als PDF-viewer.
 - Meerdere documenten tegelijk open (tabbladen), recente bestanden met onthouden pagina.
 - Knijpzoom, dubbeltikken om te zoomen, horizontaal scrollen bij inzoomen, passend in breedte.

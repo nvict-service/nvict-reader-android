@@ -159,4 +159,13 @@
     <string name="convert_err_access">Geen toegang tot dit bestand of deze map.</string>
     <string name="convert_err_memory">Te weinig geheugen voor dit bestand.</string>
     <string name="convert_err_unknown">Onbekende fout: %1$s</string>
+<string name="true_black">Echt zwart (OLED)</string>
+    <string name="true_black_summary">Donker thema met een volledig zwarte achtergrond; spaart de accu bij OLED-schermen</string>
+    <string name="protect_signatures">Handtekening beveiligen</string>
+    <string name="protect_signatures_summary">Vingerafdruk, gezicht of schermvergrendeling nodig om je opgeslagen handtekening en paraaf te bekijken of te plaatsen</string>
+    <string name="signature_lock_title">Handtekening ontgrendelen</string>
+    <string name="signature_lock_use">Bevestig dat jij het bent om je handtekening of paraaf te gebruiken</string>
+    <string name="signature_lock_enable">Bevestig om de beveiliging van je handtekening aan te zetten</string>
+    <string name="signature_lock_disable">Bevestig om de beveiliging van je handtekening uit te zetten</string>
+    <string name="signature_lock_no_screenlock">Stel eerst een schermvergrendeling (pincode, patroon of vingerafdruk) in op je telefoon</string>
 </resources>

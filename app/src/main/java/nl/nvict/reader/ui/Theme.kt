@@ -75,11 +75,27 @@ private val dark = darkColorScheme(
     onError = Color.White,
 )
 
+/** Donker thema met echt zwart voor OLED-schermen: zwarte achtergrond en balken, vlakken net iets lichter. */
+private val black = dark.copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceVariant = Color(0xFF1C1C1C),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color.Black,
+    surfaceContainer = Color.Black,
+    surfaceContainerHigh = Color(0xFF141414),
+    surfaceContainerHighest = Color(0xFF1F1F1F),
+    surfaceBright = Color(0xFF242424),
+    surfaceDim = Color.Black,
+    outline = Color(0xFF5C5C5C),
+    outlineVariant = Color(0xFF262626),
+)
+
 /** True als de app (niet per se de telefoon) een donker thema toont. */
 val LocalAppDark = staticCompositionLocalOf { false }
 
 @Composable
-fun NVictTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun NVictTheme(mode: ThemeMode = ThemeMode.SYSTEM, trueBlack: Boolean = false, content: @Composable () -> Unit) {
     val isDark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -97,6 +113,11 @@ fun NVictTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Un
         }
     }
     CompositionLocalProvider(LocalAppDark provides isDark) {
-        MaterialTheme(colorScheme = if (isDark) dark else light, content = content)
+        val scheme = when {
+            !isDark -> light
+            trueBlack -> black
+            else -> dark
+        }
+        MaterialTheme(colorScheme = scheme, content = content)
     }
 }

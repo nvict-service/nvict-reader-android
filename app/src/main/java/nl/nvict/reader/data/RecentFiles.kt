@@ -27,6 +27,8 @@ class RecentFiles(private val context: Context) {
     private val recentKey = stringPreferencesKey("recent")
     private val darkPagesKey = booleanPreferencesKey("dark_pages")
     private val themeKey = stringPreferencesKey("theme")
+    private val trueBlackKey = booleanPreferencesKey("true_black")
+    private val protectSignaturesKey = booleanPreferencesKey("protect_signatures")
 
     val recent: Flow<List<RecentFile>> = context.dataStore.data.map { prefs -> parse(prefs[recentKey]) }
     val darkPages: Flow<Boolean> = context.dataStore.data.map { it[darkPagesKey] ?: false }
@@ -37,6 +39,20 @@ class RecentFiles(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[themeKey] = mode.name }
+    }
+
+    /** Donker thema met echt zwart (#000000) voor OLED-schermen. */
+    val trueBlack: Flow<Boolean> = context.dataStore.data.map { it[trueBlackKey] ?: false }
+
+    suspend fun setTrueBlack(on: Boolean) {
+        context.dataStore.edit { it[trueBlackKey] = on }
+    }
+
+    /** Handtekening en paraaf alleen gebruiken na vingerafdruk, gezicht of schermvergrendeling. */
+    val protectSignatures: Flow<Boolean> = context.dataStore.data.map { it[protectSignaturesKey] ?: false }
+
+    suspend fun setProtectSignatures(on: Boolean) {
+        context.dataStore.edit { it[protectSignaturesKey] = on }
     }
 
     suspend fun setDarkPages(on: Boolean) {

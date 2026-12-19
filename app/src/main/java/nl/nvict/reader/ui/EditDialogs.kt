@@ -241,6 +241,10 @@ private fun SignatureKind.padTitle() = if (this == SignatureKind.SIGNATURE) R.st
 fun SettingsDialog(
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    trueBlack: Boolean,
+    onTrueBlack: (Boolean) -> Unit,
+    protectSignatures: Boolean,
+    onProtectSignatures: (Boolean) -> Unit,
     darkPages: Boolean,
     onDarkPages: (Boolean) -> Unit,
     onSignatures: () -> Unit,
@@ -268,6 +272,13 @@ fun SettingsDialog(
                         Text(stringResource(label))
                     }
                 }
+                SettingSwitch(
+                    title = stringResource(R.string.true_black),
+                    summary = stringResource(R.string.true_black_summary),
+                    checked = trueBlack,
+                    enabled = theme != ThemeMode.LIGHT,
+                    onChange = onTrueBlack,
+                )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -282,10 +293,42 @@ fun SettingsDialog(
                     Spacer(Modifier.size(8.dp))
                     Text(stringResource(R.string.signatures_title))
                 }
+                SettingSwitch(
+                    title = stringResource(R.string.protect_signatures),
+                    summary = stringResource(R.string.protect_signatures_summary),
+                    checked = protectSignatures,
+                    onChange = onProtectSignatures,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onChange(!checked) }
+            .padding(vertical = 4.dp),
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                title,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
 }
 
 // ------------------------------------------------------------------ handtekening tekenen

@@ -140,6 +140,28 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     val recent = recentFiles.recent.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val darkPages = recentFiles.darkPages.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val theme = recentFiles.theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
+    val trueBlack = recentFiles.trueBlack.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val protectSignatures = recentFiles.protectSignatures.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Handtekening en paraaf zijn deze sessie ontgrendeld (tot de app uit beeld gaat). */
+    var signaturesUnlocked = false
+        private set
+
+    fun unlockSignatures() {
+        signaturesUnlocked = true
+    }
+
+    fun lockSignatures() {
+        signaturesUnlocked = false
+    }
+
+    fun setTrueBlack(on: Boolean) {
+        viewModelScope.launch { recentFiles.setTrueBlack(on) }
+    }
+
+    fun setProtectSignatures(on: Boolean) {
+        viewModelScope.launch { recentFiles.setProtectSignatures(on) }
+    }
 
     /** Vaste handtekening en paraaf, gedeeld tussen beginscherm en documenten. */
     val signatures = Signatures.get(app)

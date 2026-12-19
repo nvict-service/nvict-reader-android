@@ -82,6 +82,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
+    // Handtekening beveiligen met vingerafdruk/gezicht/schermvergrendeling
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.8")
 
     // PDF-engine (Pdfium, Apache 2.0)
     implementation("io.legere:pdfiumandroid:2.0.3")

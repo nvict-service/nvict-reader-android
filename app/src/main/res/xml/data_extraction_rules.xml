@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 en nieuwer: handtekening en paraaf niet in de cloudback-up en niet naar een nieuw toestel -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="signatures/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="signatures/" />
+    </device-transfer>
+</data-extraction-rules>

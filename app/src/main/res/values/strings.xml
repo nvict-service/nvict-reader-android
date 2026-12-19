@@ -159,4 +159,13 @@
     <string name="convert_err_access">No access to this file or folder.</string>
     <string name="convert_err_memory">Not enough memory for this file.</string>
     <string name="convert_err_unknown">Unknown error: %1$s</string>
+<string name="true_black">Pure black (OLED)</string>
+    <string name="true_black_summary">Dark theme with a fully black background; saves battery on OLED screens</string>
+    <string name="protect_signatures">Protect signature</string>
+    <string name="protect_signatures_summary">Fingerprint, face or screen lock needed to view or place your saved signature and initials</string>
+    <string name="signature_lock_title">Unlock signature</string>
+    <string name="signature_lock_use">Confirm it\'s you to use your signature or initials</string>
+    <string name="signature_lock_enable">Confirm to turn on signature protection</string>
+    <string name="signature_lock_disable">Confirm to turn off signature protection</string>
+    <string name="signature_lock_no_screenlock">Set up a screen lock (PIN, pattern or fingerprint) on your phone first</string>
 </resources>

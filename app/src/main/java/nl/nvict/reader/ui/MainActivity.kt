@@ -1,10 +1,10 @@
 package nl.nvict.reader.ui
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -14,12 +14,13 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import nl.nvict.reader.BuildConfig
 import nl.nvict.reader.export.PdfPrintAdapter
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val vm: ReaderViewModel by viewModels()
     private val convertVm: ConvertViewModel by viewModels()
@@ -33,12 +34,33 @@ class MainActivity : ComponentActivity() {
         else if (state != null) vm.saveAsCancelled(state)
     }
 
+    /** Android 8: bevestigen met de schermvergrendeling van het toestel (handtekening ontgrendelen). */
+    private var pendingCredential: (() -> Unit)? = null
+    private val credentialLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val onSuccess = pendingCredential
+        pendingCredential = null
+        if (result.resultCode == RESULT_OK) onSuccess?.invoke()
+    }
+
+    fun confirmDeviceCredential(title: String, description: String, onSuccess: () -> Unit) {
+        @Suppress("DEPRECATION")
+        val intent = getSystemService(KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(title, description)
+        if (intent == null) {
+            // Geen schermvergrendeling ingesteld: niets te bevestigen
+            onSuccess()
+            return
+        }
+        pendingCredential = onSuccess
+        credentialLauncher.launch(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val theme by vm.theme.collectAsState()
-            NVictTheme(theme) {
+            val trueBlack by vm.trueBlack.collectAsState()
+            NVictTheme(theme, trueBlack) {
                 ReaderScreen(vm, onConvert = { convertVm.show(it) })
                 if (convertVm.visible) ConvertScreen(convertVm, onOpenPdf = { vm.open(it) })
                 LaunchedEffect(Unit) {
@@ -47,6 +69,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) handleIntent(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // App uit beeld: handtekening en paraaf weer vergrendelen
+        vm.lockSignatures()
     }
 
     override fun onNewIntent(intent: Intent) {
